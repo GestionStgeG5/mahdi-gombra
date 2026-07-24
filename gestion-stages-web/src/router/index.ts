@@ -1,3 +1,4 @@
+import PublicOffersView from '../views/PublicOffersView.vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import RhView from '../views/RhView.vue'
 import AccessDeniedView from '../views/AccessDeniedView.vue'
@@ -8,6 +9,11 @@ const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
 
   routes: [
+    {
+      path: '/offres',
+      name: 'offres-publiques',
+      component: PublicOffersView,
+    },
     // Home page
     {
       path: '/',
