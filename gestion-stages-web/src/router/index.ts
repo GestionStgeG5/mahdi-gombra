@@ -4,11 +4,21 @@ import RhView from '../views/RhView.vue'
 import AccessDeniedView from '../views/AccessDeniedView.vue'
 import { useAuthStore, type UserRole } from '../stores/auth'
 import LoginView from '../views/LoginView.vue'
+import CreateStagiaireView from '../views/CreateStagiaireView.vue'
+import CandidaturesView from '../views/CandidaturesView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
 
   routes: [
+    {
+      path: '/candidatures/:id/creer-stagiaire',
+      name: 'creer-stagiaire',
+      component: CreateStagiaireView,
+      meta: {
+      allowedRoles: ['RH', 'Admin'],
+      },
+    },
     {
       path: '/offres',
       name: 'offres-publiques',
@@ -43,6 +53,14 @@ const router = createRouter({
       path: '/access-denied',
       name: 'access-denied',
       component: AccessDeniedView,
+    },
+    {
+      path: '/candidatures',
+      name: 'candidatures',
+      component: CandidaturesView,
+      meta: {
+      allowedRoles: ['RH', 'Admin'],
+      },
     },
   ],
 })
