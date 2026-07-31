@@ -18,7 +18,7 @@ async function submitLogin() {
   try {
     await authStore.login(email.value, password.value)
 
-    await router.push('/')
+    await router.push('/candidatures')
   } catch (error) {
     errorMessage.value =
       error instanceof Error
