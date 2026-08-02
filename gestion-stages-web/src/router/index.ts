@@ -6,11 +6,20 @@ import { useAuthStore, type UserRole } from '../stores/auth'
 import LoginView from '../views/LoginView.vue'
 import CreateStagiaireView from '../views/CreateStagiaireView.vue'
 import CandidaturesView from '../views/CandidaturesView.vue'
+import StagiaireDetailsView from '../views/StagiaireDetailsView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
 
   routes: [
+    {
+      path: '/stagiaires/:id',
+      name: 'stagiaire-details',
+      component: StagiaireDetailsView,
+      meta: {
+      allowedRoles: ['RH', 'Admin'],
+      },
+    },
     {
       path: '/candidatures/:id/creer-stagiaire',
       name: 'creer-stagiaire',

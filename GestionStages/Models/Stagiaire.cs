@@ -18,6 +18,8 @@ public class Stagiaire
 
     public string Encadrant { get; set; } = string.Empty;
 
+    public int? EncadrantId { get; set; }
+
     public DateTime DateDebut { get; set; }
 
     public DateTime DateFin { get; set; }

@@ -97,9 +97,9 @@ async function createStagiaire() {
       },
     )
 
-    if (!response.ok) {
-      const data = await response.json()
+    const data = await response.json()
 
+    if (!response.ok) {
       throw new Error(
         data.message || 'Impossible de créer le stagiaire.',
       )
@@ -108,7 +108,7 @@ async function createStagiaire() {
     successMessage.value = 'Stagiaire créé avec succès.'
 
     setTimeout(() => {
-      router.push('/candidatures')
+      router.push(`/stagiaires/${data.id}`)
     }, 1000)
   } catch (error) {
     errorMessage.value =
