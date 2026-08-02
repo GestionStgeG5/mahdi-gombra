@@ -228,4 +228,134 @@ public class StagiairesController : ControllerBase
             stagiaire
         });
     }
+    [HttpPut("{id}/suivi")]
+    public IActionResult UpdateSuivi(
+    int id,
+    [FromBody] UpdateStagiaireSuiviRequest request)
+    {
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(new
+            {
+                message = "Les informations du suivi sont invalides.",
+                errors = ModelState
+            });
+        }
+
+        var stagiaire = Stagiaires.FirstOrDefault(s => s.Id == id);
+
+        if (stagiaire is null)
+        {
+            return NotFound(new
+            {
+                message = "Stagiaire introuvable."
+            });
+        }
+
+        if (request.DateFin <= request.DateDebut)
+        {
+            return BadRequest(new
+            {
+                message = "La date de fin doit être postérieure à la date de début."
+            });
+        }
+
+        string[] statutsValides =
+        [
+            "Stage en cours",
+        "Stage terminé"
+        ];
+
+        var statut = statutsValides.FirstOrDefault(s =>
+            string.Equals(
+                s,
+                request.Statut,
+                StringComparison.OrdinalIgnoreCase
+            )
+        );
+
+        if (statut is null)
+        {
+            return BadRequest(new
+            {
+                message = "Le statut sélectionné est invalide."
+            });
+        }
+
+        stagiaire.DateDebut = request.DateDebut;
+        stagiaire.DateFin = request.DateFin;
+        stagiaire.NombreHeures = request.NombreHeures;
+        stagiaire.Statut = statut;
+
+        return Ok(new
+        {
+            message = "Suivi administratif mis à jour avec succès.",
+            stagiaire
+        });
+    }
+    [HttpPost("{id}/documents")]
+    public IActionResult AddDocument(
+    int id,
+    [FromBody] AddDocumentStagiaireRequest request)
+    {
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(new
+            {
+                message = "Les informations du document sont invalides.",
+                errors = ModelState
+            });
+        }
+
+        var stagiaire = Stagiaires.FirstOrDefault(s => s.Id == id);
+
+        if (stagiaire is null)
+        {
+            return NotFound(new
+            {
+                message = "Stagiaire introuvable."
+            });
+        }
+
+        string[] typesValides =
+        [
+            "Convention",
+        "Attestation",
+        "Autre"
+        ];
+
+        var type = typesValides.FirstOrDefault(t =>
+            string.Equals(
+                t,
+                request.Type,
+                StringComparison.OrdinalIgnoreCase
+            )
+        );
+
+        if (type is null)
+        {
+            return BadRequest(new
+            {
+                message = "Le type de document est invalide."
+            });
+        }
+
+        var document = new DocumentStagiaire
+        {
+            Id = stagiaire.Documents.Count + 1,
+            Nom = request.Nom.Trim(),
+            Type = type,
+            Url = request.Url.Trim(),
+            DateAjout = DateTime.UtcNow
+        };
+
+        stagiaire.Documents.Add(document);
+
+        return Ok(new
+        {
+            message = "Document ajouté avec succès.",
+            document,
+            documents = stagiaire.Documents
+        });
+    }
 }
