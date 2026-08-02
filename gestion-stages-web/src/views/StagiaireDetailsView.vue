@@ -3,6 +3,14 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 
+interface DocumentStagiaire {
+  id: number
+  nom: string
+  type: string
+  url: string
+  dateAjout: string
+}
+
 interface Stagiaire {
   id: number
   nom: string
@@ -16,6 +24,9 @@ interface Stagiaire {
   dateFin: string
   offreId: number
   candidatureId: number
+  nombreHeures: number
+  statut: string
+  documents: DocumentStagiaire[]
 }
 
 interface Encadrant {
@@ -36,6 +47,17 @@ const encadrants = ref<Encadrant[]>([])
 
 const selectedDepartement = ref('')
 const selectedEncadrantId = ref<number | null>(null)
+
+const dateDebut = ref('')
+const dateFin = ref('')
+const nombreHeures = ref<number | null>(null)
+const statut = ref('Stage en cours')
+const savingSuivi = ref(false)
+
+const documentNom = ref('')
+const documentType = ref('Convention')
+const documentUrl = ref('')
+const savingDocument = ref(false)
 
 const loading = ref(true)
 const saving = ref(false)
@@ -97,6 +119,19 @@ async function loadPage() {
 
     selectedEncadrantId.value =
       stagiaire.value.encadrantId
+
+    dateDebut.value =
+        stagiaire.value.dateDebut?.split('T')[0] || ''
+
+    dateFin.value =
+    stagiaire.value.dateFin?.split('T')[0] || ''
+
+    nombreHeures.value =
+        stagiaire.value.nombreHeures || null
+
+    statut.value =
+        stagiaire.value.statut || 'Stage en cours'
+
   } catch (error) {
     errorMessage.value =
       error instanceof Error
@@ -167,6 +202,134 @@ async function saveAffectation() {
         : 'Une erreur est survenue.'
   } finally {
     saving.value = false
+  }
+}
+async function saveSuivi() {
+  if (
+    !stagiaire.value ||
+    !dateDebut.value ||
+    !dateFin.value ||
+    nombreHeures.value === null ||
+    nombreHeures.value <= 0
+  ) {
+    errorMessage.value =
+      'Les dates et le nombre d’heures sont obligatoires.'
+
+    return
+  }
+
+  if (dateFin.value <= dateDebut.value) {
+    errorMessage.value =
+      'La date de fin doit être postérieure à la date de début.'
+
+    return
+  }
+
+  savingSuivi.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+
+  try {
+    const response = await fetch(
+      `${API_URL}/stagiaires/${stagiaire.value.id}/suivi`,
+      {
+        method: 'PUT',
+
+        headers: {
+          ...authorizationHeaders(),
+          'Content-Type': 'application/json',
+        },
+
+        body: JSON.stringify({
+          dateDebut: dateDebut.value,
+          dateFin: dateFin.value,
+          nombreHeures: nombreHeures.value,
+          statut: statut.value,
+        }),
+      },
+    )
+
+    const data = await response.json()
+
+    if (!response.ok) {
+      throw new Error(
+        data.message ||
+          'Impossible de modifier le suivi administratif.',
+      )
+    }
+
+    stagiaire.value = data.stagiaire as Stagiaire
+
+    successMessage.value =
+      'Suivi administratif mis à jour avec succès.'
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error
+        ? error.message
+        : 'Une erreur est survenue.'
+  } finally {
+    savingSuivi.value = false
+  }
+}
+async function saveDocument() {
+  if (
+    !stagiaire.value ||
+    !documentNom.value.trim() ||
+    !documentUrl.value.trim()
+  ) {
+    errorMessage.value =
+      'Le nom et le lien du document sont obligatoires.'
+
+    return
+  }
+
+  savingDocument.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+
+  try {
+    const response = await fetch(
+      `${API_URL}/stagiaires/${stagiaire.value.id}/documents`,
+      {
+        method: 'POST',
+
+        headers: {
+          ...authorizationHeaders(),
+          'Content-Type': 'application/json',
+        },
+
+        body: JSON.stringify({
+          nom: documentNom.value,
+          type: documentType.value,
+          url: documentUrl.value,
+        }),
+      },
+    )
+
+    const data = await response.json()
+
+    if (!response.ok) {
+      throw new Error(
+        data.message || 'Impossible d’ajouter le document.',
+      )
+    }
+
+    stagiaire.value.documents =
+      data.documents as DocumentStagiaire[]
+
+    documentNom.value = ''
+    documentType.value = 'Convention'
+    documentUrl.value = ''
+
+    successMessage.value =
+      'Document ajouté avec succès.'
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error
+        ? error.message
+        : 'Une erreur est survenue.'
+  } finally {
+    savingDocument.value = false
   }
 }
 
@@ -300,74 +463,312 @@ onMounted(() => {
           </button>
         </div>
       </form>
+      <h2>Suivi administratif</h2>
+
+<form @submit.prevent="saveSuivi">
+  <div class="grid">
+    <div class="field">
+      <label for="dateDebut">Date de début *</label>
+
+      <input
+        id="dateDebut"
+        v-model="dateDebut"
+        type="date"
+        required
+      />
+    </div>
+
+    <div class="field">
+      <label for="dateFin">Date de fin *</label>
+
+      <input
+        id="dateFin"
+        v-model="dateFin"
+        type="date"
+        required
+      />
+    </div>
+
+    <div class="field">
+      <label for="nombreHeures">
+        Nombre d’heures *
+      </label>
+
+      <input
+        id="nombreHeures"
+        v-model.number="nombreHeures"
+        type="number"
+        min="1"
+        max="5000"
+        required
+      />
+    </div>
+
+    <div class="field">
+      <label for="statut">Statut *</label>
+
+      <select id="statut" v-model="statut" required>
+        <option value="Stage en cours">
+          Stage en cours
+        </option>
+
+        <option value="Stage terminé">
+          Stage terminé
+        </option>
+      </select>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button type="submit" :disabled="savingSuivi">
+      {{
+        savingSuivi
+          ? 'Enregistrement...'
+          : 'Enregistrer le suivi'
+      }}
+    </button>
+  </div>
+</form>
+<h2>Documents administratifs</h2>
+
+<form @submit.prevent="saveDocument">
+  <div class="grid">
+    <div class="field">
+      <label for="documentNom">
+        Nom du document *
+      </label>
+
+      <input
+        id="documentNom"
+        v-model="documentNom"
+        type="text"
+        placeholder="Exemple : Convention de stage"
+        required
+      />
+    </div>
+
+    <div class="field">
+      <label for="documentType">
+        Type du document *
+      </label>
+
+      <select
+        id="documentType"
+        v-model="documentType"
+        required
+      >
+        <option value="Convention">
+          Convention
+        </option>
+
+        <option value="Attestation">
+          Attestation
+        </option>
+
+        <option value="Autre">
+          Autre
+        </option>
+      </select>
+    </div>
+
+    <div class="field full-width">
+      <label for="documentUrl">
+        Lien du document *
+      </label>
+
+      <input
+        id="documentUrl"
+        v-model="documentUrl"
+        type="url"
+        placeholder="https://example.com/document.pdf"
+        required
+      />
+    </div>
+  </div>
+
+  <div class="actions">
+    <button
+      type="submit"
+      :disabled="savingDocument"
+    >
+      {{
+        savingDocument
+          ? 'Ajout...'
+          : 'Ajouter le document'
+      }}
+    </button>
+  </div>
+</form>
+
+<div
+  v-if="stagiaire.documents.length > 0"
+  class="documents-list"
+>
+  <h3>Documents ajoutés</h3>
+
+  <div
+    v-for="document in stagiaire.documents"
+    :key="document.id"
+    class="document-item"
+  >
+    <div>
+      <strong>{{ document.nom }}</strong>
+
+      <p>
+        Type : {{ document.type }}
+      </p>
+    </div>
+
+    <a
+      :href="document.url"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      Ouvrir
+    </a>
+  </div>
+</div>
+
+<p v-else>
+  Aucun document ajouté.
+</p>
     </section>
   </main>
 </template>
 
 <style scoped>
 .page {
-  max-width: 950px;
+  width: 100%;
+  max-width: 1080px;
+  min-height: 100vh;
   margin: 0 auto;
-  padding: 40px 24px;
+  padding: 32px 24px 64px;
+  color: #172033;
 }
 
 h1 {
-  margin: 20px 0 30px;
-  color: #1f2937;
+  margin: 22px 0 28px;
+  font-size: 32px;
+  font-weight: 750;
+  letter-spacing: -0.7px;
+  color: #172033;
 }
 
 h2 {
-  margin: 10px 0 20px;
-  color: #374151;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 34px 0 20px;
   font-size: 20px;
+  font-weight: 700;
+  color: #172033;
 }
 
-h2:not(:first-child) {
-  margin-top: 35px;
+h2::before {
+  width: 5px;
+  height: 24px;
+  border-radius: 10px;
+  background: #2563eb;
+  content: '';
+}
+
+h3 {
+  margin: 0 0 16px;
+  font-size: 17px;
+  color: #172033;
 }
 
 .card {
-  padding: 30px;
-  background: white;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 7%);
+  padding: 34px;
+  overflow: hidden;
+  border: 1px solid #e3e8f0;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow:
+    0 18px 45px rgb(15 23 42 / 8%),
+    0 2px 8px rgb(15 23 42 / 4%);
+}
+
+.card > h2:first-child {
+  margin-top: 0;
+}
+
+.card form {
+  padding: 24px;
+  border: 1px solid #e8edf5;
+  border-radius: 14px;
+  background: #f8fafc;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
+}
+
+.field {
+  min-width: 0;
 }
 
 .field label {
   display: block;
-  margin-bottom: 7px;
-  font-weight: 600;
-  color: #374151;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 650;
+  color: #344054;
 }
 
 input,
 select {
   box-sizing: border-box;
   width: 100%;
-  padding: 11px;
-  border: 1px solid #d1d5db;
-  border-radius: 7px;
-  background: white;
+  min-height: 46px;
+  padding: 11px 13px;
+  border: 1px solid #d5dce7;
+  border-radius: 10px;
+  outline: none;
+  background: #ffffff;
+  color: #172033;
+  font: inherit;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
+}
+
+input::placeholder {
+  color: #98a2b3;
+}
+
+input:hover,
+select:hover {
+  border-color: #9ba8ba;
+}
+
+input:focus,
+select:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 4px rgb(37 99 235 / 12%);
 }
 
 input:disabled {
-  background: #f3f4f6;
-  color: #6b7280;
+  border-color: #e3e8ef;
+  background: #f1f4f8;
+  color: #667085;
+  cursor: not-allowed;
+}
+
+.full-width {
+  grid-column: 1 / -1;
 }
 
 .current-assignment {
-  margin-top: 25px;
-  padding: 16px;
-  border-radius: 8px;
-  background: #f9fafb;
-  color: #374151;
+  margin-top: 20px;
+  padding: 18px 20px;
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #1e3a5f;
 }
 
 .current-assignment p {
@@ -377,49 +778,175 @@ input:disabled {
 .actions {
   display: flex;
   justify-content: flex-end;
-  margin-top: 25px;
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid #e3e8ef;
 }
 
 button {
-  padding: 11px 18px;
+  min-height: 44px;
+  padding: 11px 20px;
   border: none;
-  border-radius: 7px;
-  background: #2563eb;
-  color: white;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  box-shadow: 0 6px 14px rgb(37 99 235 / 22%);
+  color: #ffffff;
+  font-weight: 650;
   cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    opacity 0.2s ease;
 }
 
-.back-button {
-  background: #6b7280;
+button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 20px rgb(37 99 235 / 28%);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 button:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
+.back-button {
+  min-height: 40px;
+  padding: 9px 16px;
+  border: 1px solid #d5dce7;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgb(15 23 42 / 6%);
+  color: #344054;
+}
+
+.back-button:hover:not(:disabled) {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 4px 10px rgb(15 23 42 / 8%);
+  color: #1d4ed8;
+}
+
 .message {
-  padding: 12px;
-  border-radius: 7px;
+  margin: 0 0 20px;
+  padding: 14px 17px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  font-weight: 550;
 }
 
 .error {
-  background: #fee2e2;
-  color: #b91c1c;
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b42318;
 }
 
 .success {
-  background: #dcfce7;
-  color: #15803d;
+  border-color: #a7f3d0;
+  background: #ecfdf3;
+  color: #067647;
 }
 
 .loading {
-  color: #6b7280;
+  padding: 24px;
+  text-align: center;
+  color: #667085;
 }
 
-@media (max-width: 650px) {
+.documents-list {
+  margin-top: 24px;
+  padding: 22px;
+  border: 1px solid #e3e8ef;
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.document-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 16px;
+  border: 1px solid #e3e8ef;
+  border-radius: 11px;
+  background: #f8fafc;
+}
+
+.document-item + .document-item {
+  margin-top: 12px;
+}
+
+.document-item p {
+  margin: 5px 0 0;
+  color: #667085;
+  font-size: 14px;
+}
+
+.document-item a {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 650;
+  text-decoration: none;
+  transition: background 0.2s ease;
+}
+
+.document-item a:hover {
+  background: #dbeafe;
+}
+
+@media (max-width: 750px) {
+  .page {
+    padding: 24px 16px 48px;
+  }
+
+  h1 {
+    font-size: 27px;
+  }
+
+  .card {
+    padding: 22px;
+    border-radius: 15px;
+  }
+
+  .card form {
+    padding: 18px;
+  }
+
   .grid {
     grid-template-columns: 1fr;
+  }
+
+  .full-width {
+    grid-column: auto;
+  }
+
+  .actions {
+    justify-content: stretch;
+  }
+
+  .actions button {
+    width: 100%;
+  }
+
+  .document-item {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 420px) {
+  .page {
+    padding-inline: 12px;
+  }
+
+  .card {
+    padding: 16px;
   }
 }
 </style>
