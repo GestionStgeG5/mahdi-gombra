@@ -48,26 +48,40 @@ function disconnect() {
         </span>
       </RouterLink>
 
-      <nav class="navigation">
-        <RouterLink to="/">
-          Accueil
-        </RouterLink>
+      
+     <nav class="navigation">
+      <RouterLink to="/">
+        Accueil
+      </RouterLink>
 
-        <RouterLink
-          v-if="canManageOffers"
-          to="/candidatures"
-        >
-          Candidatures
-        </RouterLink>
+      <RouterLink
+        v-if="canManageOffers"
+        to="/dashboard"
+      >
+        Dashboard
+      </RouterLink>
 
-        <RouterLink
-          v-if="canManageOffers"
-          to="/rh"
-        >
-          Espace RH
-        </RouterLink>
-      </nav>
+      <RouterLink
+        v-if="canManageOffers"
+        to="/candidatures"
+      >
+        Candidatures
+      </RouterLink>
 
+      <RouterLink
+        v-if="canManageOffers"
+        to="/rh"
+      >
+        Espace RH
+      </RouterLink>
+
+      <RouterLink
+        v-if="isAdmin"
+        to="/admin/utilisateurs"
+      >
+        Utilisateurs
+      </RouterLink>
+     </nav>
       <div class="account-area">
         <RouterLink
           v-if="!authStore.role"

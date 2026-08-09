@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import {
+  computed,
+  onMounted,
+  ref,
+} from 'vue'
+
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { API_URL } from '../config/api'
+import { apiRequest } from '../utils/apiRequest'
 
 interface Candidature {
   id: number
@@ -12,31 +20,112 @@ interface Candidature {
   offreId: number
 }
 
+type FilterStatus =
+  | 'Toutes'
+  | 'Acceptées'
+  | 'En attente'
+
+const router = useRouter()
 const authStore = useAuthStore()
 
-const candidatures = ref<Candidature[]>([])
+const candidatures =
+  ref<Candidature[]>([])
+
 const loading = ref(false)
 const errorMessage = ref('')
+
+const search = ref('')
+
+const activeFilter =
+  ref<FilterStatus>('Toutes')
+
+const totalCandidatures = computed(
+  () => candidatures.value.length,
+)
+
+const totalAcceptees = computed(
+  () =>
+    candidatures.value.filter(
+      (candidature) =>
+        candidature.statut ===
+        'Acceptée',
+    ).length,
+)
+
+const filteredCandidatures = computed(
+  () => {
+    const query =
+      search.value
+        .trim()
+        .toLowerCase()
+
+    return candidatures.value.filter(
+      (candidature) => {
+        const matchesSearch =
+          !query ||
+          candidature.nom
+            .toLowerCase()
+            .includes(query) ||
+          candidature.prenom
+            .toLowerCase()
+            .includes(query) ||
+          candidature.email
+            .toLowerCase()
+            .includes(query) ||
+          candidature.telephone
+            .toLowerCase()
+            .includes(query)
+
+        let matchesFilter = true
+
+        if (
+          activeFilter.value ===
+          'Acceptées'
+        ) {
+          matchesFilter =
+            candidature.statut ===
+            'Acceptée'
+        }
+
+        if (
+          activeFilter.value ===
+          'En attente'
+        ) {
+          matchesFilter =
+            candidature.statut ===
+            'En attente'
+        }
+
+        return (
+          matchesSearch &&
+          matchesFilter
+        )
+      },
+    )
+  },
+)
 
 async function loadCandidatures() {
   loading.value = true
   errorMessage.value = ''
 
   try {
-    const response = await fetch(
-      'https://localhost:7279/api/stagiaires/candidatures',
-      {
-        headers: {
-          Authorization: `Bearer ${authStore.token}`,
+    const response =
+      await apiRequest(
+        `${API_URL}/stagiaires/candidatures`,
+        {
+          headers: {
+            Authorization:
+              `Bearer ${authStore.token}`,
+          },
         },
-      },
-    )
+        'Impossible de charger les candidatures.',
+      )
 
-    if (!response.ok) {
-      throw new Error('Impossible de charger les candidatures.')
-    }
+    const data: Candidature[] =
+      await response.json()
 
-    candidatures.value = await response.json()
+    candidatures.value = data
   } catch (error) {
     errorMessage.value =
       error instanceof Error
@@ -47,121 +136,487 @@ async function loadCandidatures() {
   }
 }
 
+function setFilter(
+  filter: FilterStatus,
+) {
+  activeFilter.value = filter
+}
+
+function createStagiaire(
+  candidatureId: number,
+) {
+  router.push(
+    `/candidatures/${candidatureId}/creer-stagiaire`,
+  )
+}
+
+function initials(
+  candidature: Candidature,
+) {
+  return `${candidature.prenom.charAt(
+    0,
+  )}${candidature.nom.charAt(
+    0,
+  )}`.toUpperCase()
+}
+
 onMounted(() => {
   loadCandidatures()
 })
 </script>
 
 <template>
-  <main>
-    <h1>Candidatures</h1>
+  <main class="page">
+    <div class="page-header">
+      <div>
+        <p class="eyebrow">
+          RECRUTEMENT
+        </p>
 
-    <p v-if="loading">
-      Chargement...
+        <h1>
+          Candidatures
+        </h1>
+
+        <p class="subtitle">
+          Consultez les candidatures
+          reçues et transformez les
+          profils acceptés en
+          stagiaires.
+        </p>
+      </div>
+
+      <div class="stats">
+        <div class="stat-card">
+          <span>
+            Total
+          </span>
+
+          <strong>
+            {{ totalCandidatures }}
+          </strong>
+        </div>
+
+        <div class="stat-card">
+          <span>
+            Acceptées
+          </span>
+
+          <strong>
+            {{ totalAcceptees }}
+          </strong>
+        </div>
+      </div>
+    </div>
+
+    <section class="toolbar">
+      <input
+        v-model="search"
+        type="search"
+        placeholder="Rechercher par nom, prénom, email..."
+      />
+
+      <div class="filters">
+        <button
+          type="button"
+          :class="{
+            active:
+              activeFilter ===
+              'Toutes',
+          }"
+          @click="
+            setFilter('Toutes')
+          "
+        >
+          Toutes
+        </button>
+
+        <button
+          type="button"
+          :class="{
+            active:
+              activeFilter ===
+              'Acceptées',
+          }"
+          @click="
+            setFilter('Acceptées')
+          "
+        >
+          Acceptées
+        </button>
+
+        <button
+          type="button"
+          :class="{
+            active:
+              activeFilter ===
+              'En attente',
+          }"
+          @click="
+            setFilter('En attente')
+          "
+        >
+          En attente
+        </button>
+      </div>
+    </section>
+
+    <p
+      v-if="loading"
+      class="state-card"
+    >
+      Chargement des candidatures...
     </p>
 
-    <p v-if="errorMessage">
+    <p
+      v-else-if="errorMessage"
+      class="state-card error"
+    >
       {{ errorMessage }}
     </p>
 
     <section
-      v-for="candidature in candidatures"
-      :key="candidature.id"
+      v-else-if="
+        filteredCandidatures.length > 0
+      "
+      class="candidates-grid"
     >
+      <article
+        v-for="
+          candidature
+          in filteredCandidatures
+        "
+        :key="candidature.id"
+        class="candidate-card"
+      >
+        <div class="candidate-header">
+          <div class="identity">
+            <div class="avatar">
+              {{
+                initials(
+                  candidature,
+                )
+              }}
+            </div>
+
+            <div>
+              <h2>
+                {{
+                  candidature.prenom
+                }}
+                {{
+                  candidature.nom
+                }}
+              </h2>
+
+              <p>
+                {{
+                  candidature.email
+                }}
+              </p>
+            </div>
+          </div>
+
+          <span
+            class="status"
+            :class="{
+              accepted:
+                candidature.statut ===
+                'Acceptée',
+
+              pending:
+                candidature.statut ===
+                'En attente',
+
+              internship:
+                candidature.statut ===
+                'Stage en cours',
+            }"
+          >
+            {{
+              candidature.statut
+            }}
+          </span>
+        </div>
+
+        <div class="candidate-info">
+          <div class="info-box">
+            <span>
+              TÉLÉPHONE
+            </span>
+
+            <strong>
+              {{
+                candidature.telephone
+              }}
+            </strong>
+          </div>
+
+          <div class="info-box">
+            <span>
+              ID
+            </span>
+
+            <strong>
+              #{{ candidature.id }}
+            </strong>
+          </div>
+        </div>
+
+        <div class="card-footer">
+          <button
+            v-if="
+              candidature.statut ===
+              'Acceptée'
+            "
+            type="button"
+            class="create-button"
+            @click="
+              createStagiaire(
+                candidature.id,
+              )
+            "
+          >
+            Créer un stagiaire
+          </button>
+
+          <span
+            v-else-if="
+              candidature.statut ===
+              'En attente'
+            "
+            class="unavailable"
+          >
+            En attente de validation
+          </span>
+
+          <span
+            v-else
+            class="unavailable"
+          >
+            {{
+              candidature.statut
+            }}
+          </span>
+        </div>
+      </article>
+    </section>
+
+    <section
+      v-else
+      class="empty-state"
+    >
+      <div class="empty-icon">
+        ▤
+      </div>
+
       <h2>
-        {{ candidature.prenom }} {{ candidature.nom }}
+        Aucune candidature trouvée
       </h2>
 
-      <p>Email : {{ candidature.email }}</p>
-      <p>Téléphone : {{ candidature.telephone }}</p>
-      <p>Statut : {{ candidature.statut }}</p>
-
-      <RouterLink
-        v-if="candidature.statut === 'Acceptée'"
-        :to="`/candidatures/${candidature.id}/creer-stagiaire`"
-      >
-        Créer un stagiaire
-      </RouterLink>
-
-      <hr />
+      <p>
+        Essayez de modifier votre
+        recherche ou vos filtres.
+      </p>
     </section>
   </main>
 </template>
+
 <style scoped>
-.candidatures-page {
-  max-width: 1000px;
+.page {
+  width: 100%;
+  max-width: 1080px;
   margin: 0 auto;
-  padding: 40px 24px;
-  font-family: Arial, sans-serif;
+  padding: 30px 24px 70px;
+  color: #111827;
 }
 
 .page-header {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  align-items: center;
-  gap: 20px;
-  margin-bottom: 30px;
+  gap: 30px;
+  margin-bottom: 32px;
 }
 
-.page-header h1 {
-  margin: 0 0 8px;
-  color: #1f2937;
-  font-size: 32px;
-}
-
-.page-header p {
-  margin: 0;
-  color: #6b7280;
-}
-
-.count {
-  background: #eff6ff;
+.eyebrow {
+  margin: 0 0 12px;
   color: #2563eb;
-  padding: 9px 14px;
-  border-radius: 20px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 36px;
+  line-height: 1.1;
+  letter-spacing: -1px;
+}
+
+.subtitle {
+  max-width: 700px;
+  margin: 14px 0 0;
+  color: #667085;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.stats {
+  display: flex;
+  gap: 14px;
+}
+
+.stat-card {
+  min-width: 105px;
+  padding: 16px;
+  border: 1px solid #e4e9f2;
+  border-radius: 15px;
+  background: #ffffff;
+  box-shadow:
+    0 8px 25px
+    rgb(15 23 42 / 5%);
+}
+
+.stat-card span {
+  display: block;
+  margin-bottom: 8px;
+  color: #7b8497;
+  font-size: 12px;
+}
+
+.stat-card strong {
+  font-size: 23px;
+  color: #0f172a;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 16px;
+  border: 1px solid #e4e9f2;
+  border-radius: 17px;
+  background: #ffffff;
+  box-shadow:
+    0 8px 25px
+    rgb(15 23 42 / 4%);
+}
+
+.toolbar input {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #d4dce9;
+  border-radius: 11px;
+  outline: none;
+  font: inherit;
+}
+
+.toolbar input:focus {
+  border-color: #2563eb;
+  box-shadow:
+    0 0 0 3px
+    rgb(37 99 235 / 10%);
+}
+
+.filters {
+  display: flex;
+  gap: 10px;
+}
+
+.filters button {
+  min-height: 38px;
+  padding: 8px 18px;
+  border: 1px solid #d8e0ec;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #344054;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.filters button.active {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.candidates-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(
+      2,
+      minmax(0, 1fr)
+    );
+  gap: 18px;
+}
+
+.candidate-card {
+  padding: 20px;
+  border: 1px solid #e4e9f2;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow:
+    0 8px 28px
+    rgb(15 23 42 / 5%);
+}
+
+.candidate-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 12px;
+}
+
+.avatar {
+  display: flex;
+  flex: 0 0 46px;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background:
+    linear-gradient(
+      135deg,
+      #2563eb,
+      #5b7cfa
+    );
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.identity h2 {
+  margin: 0 0 4px;
+  font-size: 19px;
+  color: #111827;
+}
+
+.identity p {
+  margin: 0;
+  overflow: hidden;
+  color: #748096;
+  font-size: 13px;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.candidatures-list {
-  display: grid;
-  gap: 20px;
-}
-
-.candidature-card {
-  background: white;
-  border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  padding: 24px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07);
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 20px;
-  margin-bottom: 22px;
-}
-
-.card-header h2 {
-  margin: 0 0 6px;
-  font-size: 20px;
-  color: #1f2937;
-}
-
-.offer {
-  font-size: 14px;
-  color: #6b7280;
-}
-
 .status {
-  padding: 7px 12px;
-  border-radius: 20px;
-  font-size: 13px;
-  font-weight: 600;
-  background: #f3f4f6;
-  color: #374151;
+  flex-shrink: 0;
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #667085;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .status.accepted {
@@ -181,84 +636,134 @@ onMounted(() => {
 
 .candidate-info {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
+  grid-template-columns:
+    repeat(2, 1fr);
+  gap: 12px;
+  margin-top: 16px;
 }
 
-.info-item {
-  padding: 14px;
-  background: #f9fafb;
-  border-radius: 8px;
+.info-box {
+  padding: 13px;
+  border: 1px solid #e1e7ef;
+  border-radius: 12px;
+  background: #f8fafc;
 }
 
-.info-item span {
+.info-box span {
   display: block;
-  margin-bottom: 5px;
-  color: #6b7280;
-  font-size: 13px;
+  margin-bottom: 6px;
+  color: #8a94a6;
+  font-size: 11px;
+  font-weight: 700;
 }
 
-.info-item strong {
-  color: #1f2937;
+.info-box strong {
+  color: #101828;
+  font-size: 14px;
 }
 
 .card-footer {
   display: flex;
   justify-content: flex-end;
-  margin-top: 22px;
-  padding-top: 18px;
-  border-top: 1px solid #e5e7eb;
+  margin-top: 16px;
 }
 
 .create-button {
-  display: inline-block;
-  padding: 11px 18px;
-  border-radius: 7px;
-  background: #2563eb;
-  color: white;
-  text-decoration: none;
-  font-weight: 600;
+  min-height: 40px;
+  padding: 9px 17px;
+  border: none;
+  border-radius: 10px;
+  background:
+    linear-gradient(
+      135deg,
+      #2563eb,
+      #1d4ed8
+    );
+  box-shadow:
+    0 6px 14px
+    rgb(37 99 235 / 20%);
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .create-button:hover {
-  background: #1d4ed8;
+  transform: translateY(-1px);
 }
 
 .unavailable {
-  color: #9ca3af;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #eef2f7;
+  color: #8390a4;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.state-card,
+.empty-state {
+  padding: 55px 25px;
+  border: 1px solid #e4e9f2;
+  border-radius: 18px;
+  background: #ffffff;
+  text-align: center;
+}
+
+.error {
+  color: #b42318;
+}
+
+.empty-icon {
+  margin-bottom: 15px;
+  color: #c1b3d7;
+  font-size: 32px;
+}
+
+.empty-state h2 {
+  margin: 0 0 10px;
+  font-size: 17px;
+}
+
+.empty-state p {
+  margin: 0;
+  color: #667085;
   font-size: 14px;
 }
 
-.message {
-  padding: 25px;
-  text-align: center;
-  color: #6b7280;
-}
-
-.error-message {
-  padding: 14px;
-  border-radius: 8px;
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-@media (max-width: 650px) {
-  .page-header,
-  .card-header {
+@media (max-width: 800px) {
+  .page-header {
     flex-direction: column;
+  }
+
+  .toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .filters {
+    flex-wrap: wrap;
+  }
+
+  .candidates-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 500px) {
+  .page {
+    padding-inline: 15px;
+  }
+
+  .stats {
+    width: 100%;
+  }
+
+  .stat-card {
+    flex: 1;
   }
 
   .candidate-info {
     grid-template-columns: 1fr;
-  }
-
-  .card-footer {
-    justify-content: stretch;
-  }
-
-  .create-button {
-    width: 100%;
-    text-align: center;
   }
 }
 </style>

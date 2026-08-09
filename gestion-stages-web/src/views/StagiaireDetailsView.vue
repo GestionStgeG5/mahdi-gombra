@@ -2,11 +2,16 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-
+import { API_URL } from '../config/api'
+import { confirmAction } from '../utils/alerts'
 interface DocumentStagiaire {
   id: number
   nom: string
   type: string
+  nomFichierOriginal: string
+  nomFichierStocke: string
+  contentType: string
+  taille: number
   url: string
   dateAjout: string
 }
@@ -35,13 +40,13 @@ interface Encadrant {
   email: string
 }
 
-const API_URL = 'https://localhost:7279/api'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
 const stagiaire = ref<Stagiaire | null>(null)
+
 const departements = ref<string[]>([])
 const encadrants = ref<Encadrant[]>([])
 
@@ -52,15 +57,18 @@ const dateDebut = ref('')
 const dateFin = ref('')
 const nombreHeures = ref<number | null>(null)
 const statut = ref('Stage en cours')
-const savingSuivi = ref(false)
 
 const documentNom = ref('')
 const documentType = ref('Convention')
-const documentUrl = ref('')
-const savingDocument = ref(false)
+const documentFile = ref<File | null>(null)
 
 const loading = ref(true)
 const saving = ref(false)
+const savingSuivi = ref(false)
+const savingDocument = ref(false)
+
+const deletingDocumentId = ref<number | null>(null)
+
 const errorMessage = ref('')
 const successMessage = ref('')
 
@@ -82,24 +90,38 @@ async function loadPage() {
       departementsResponse,
       encadrantsResponse,
     ] = await Promise.all([
-      fetch(`${API_URL}/stagiaires/${id}`, {
-        headers: authorizationHeaders(),
-      }),
+      fetch(
+        `${API_URL}/stagiaires/${id}`,
+        {
+          headers: authorizationHeaders(),
+        },
+      ),
 
-      fetch(`${API_URL}/stagiaires/options/departements`, {
-        headers: authorizationHeaders(),
-      }),
+      fetch(
+        `${API_URL}/stagiaires/options/departements`,
+        {
+          headers: authorizationHeaders(),
+        },
+      ),
 
-      fetch(`${API_URL}/stagiaires/options/encadrants`, {
-        headers: authorizationHeaders(),
-      }),
+      fetch(
+        `${API_URL}/stagiaires/options/encadrants`,
+        {
+          headers: authorizationHeaders(),
+        },
+      ),
     ])
 
     if (!stagiaireResponse.ok) {
-      throw new Error('Stagiaire introuvable.')
+      throw new Error(
+        'Stagiaire introuvable.',
+      )
     }
 
-    if (!departementsResponse.ok || !encadrantsResponse.ok) {
+    if (
+      !departementsResponse.ok ||
+      !encadrantsResponse.ok
+    ) {
       throw new Error(
         'Impossible de charger les options d’affectation.',
       )
@@ -121,17 +143,17 @@ async function loadPage() {
       stagiaire.value.encadrantId
 
     dateDebut.value =
-        stagiaire.value.dateDebut?.split('T')[0] || ''
+      stagiaire.value.dateDebut?.split('T')[0] || ''
 
     dateFin.value =
-    stagiaire.value.dateFin?.split('T')[0] || ''
+      stagiaire.value.dateFin?.split('T')[0] || ''
 
     nombreHeures.value =
-        stagiaire.value.nombreHeures || null
+      stagiaire.value.nombreHeures || null
 
     statut.value =
-        stagiaire.value.statut || 'Stage en cours'
-
+      stagiaire.value.statut ||
+      'Stage en cours'
   } catch (error) {
     errorMessage.value =
       error instanceof Error
@@ -170,8 +192,11 @@ async function saveAffectation() {
         },
 
         body: JSON.stringify({
-          departement: selectedDepartement.value,
-          encadrantId: selectedEncadrantId.value,
+          departement:
+            selectedDepartement.value,
+
+          encadrantId:
+            selectedEncadrantId.value,
         }),
       },
     )
@@ -185,7 +210,8 @@ async function saveAffectation() {
       )
     }
 
-    stagiaire.value = data.stagiaire as Stagiaire
+    stagiaire.value =
+      data.stagiaire as Stagiaire
 
     selectedDepartement.value =
       stagiaire.value.departement
@@ -204,6 +230,7 @@ async function saveAffectation() {
     saving.value = false
   }
 }
+
 async function saveSuivi() {
   if (
     !stagiaire.value ||
@@ -218,7 +245,9 @@ async function saveSuivi() {
     return
   }
 
-  if (dateFin.value <= dateDebut.value) {
+  if (
+    dateFin.value <= dateDebut.value
+  ) {
     errorMessage.value =
       'La date de fin doit être postérieure à la date de début.'
 
@@ -243,7 +272,8 @@ async function saveSuivi() {
         body: JSON.stringify({
           dateDebut: dateDebut.value,
           dateFin: dateFin.value,
-          nombreHeures: nombreHeures.value,
+          nombreHeures:
+            nombreHeures.value,
           statut: statut.value,
         }),
       },
@@ -258,7 +288,8 @@ async function saveSuivi() {
       )
     }
 
-    stagiaire.value = data.stagiaire as Stagiaire
+    stagiaire.value =
+      data.stagiaire as Stagiaire
 
     successMessage.value =
       'Suivi administratif mis à jour avec succès.'
@@ -271,14 +302,75 @@ async function saveSuivi() {
     savingSuivi.value = false
   }
 }
+
+function onDocumentFileChange(
+  event: Event,
+) {
+  const input =
+    event.target as HTMLInputElement
+
+  documentFile.value =
+    input.files &&
+    input.files.length > 0
+      ? input.files[0] ?? null
+      : null
+
+  errorMessage.value = ''
+
+  if (!documentFile.value) {
+    return
+  }
+
+  const extension =
+    documentFile.value.name
+      .split('.')
+      .pop()
+      ?.toLowerCase()
+
+  const extensionsAutorisees = [
+    'pdf',
+    'doc',
+    'docx',
+  ]
+
+  if (
+    !extension ||
+    !extensionsAutorisees.includes(
+      extension,
+    )
+  ) {
+    errorMessage.value =
+      'Seuls les fichiers PDF et Word sont autorisés.'
+
+    documentFile.value = null
+    input.value = ''
+
+    return
+  }
+
+  const tailleMax =
+    10 * 1024 * 1024
+
+  if (
+    documentFile.value.size >
+    tailleMax
+  ) {
+    errorMessage.value =
+      'Le fichier ne doit pas dépasser 10 Mo.'
+
+    documentFile.value = null
+    input.value = ''
+  }
+}
+
 async function saveDocument() {
   if (
     !stagiaire.value ||
     !documentNom.value.trim() ||
-    !documentUrl.value.trim()
+    !documentFile.value
   ) {
     errorMessage.value =
-      'Le nom et le lien du document sont obligatoires.'
+      'Le nom et le fichier sont obligatoires.'
 
     return
   }
@@ -288,6 +380,24 @@ async function saveDocument() {
   successMessage.value = ''
 
   try {
+    const formData =
+      new FormData()
+
+    formData.append(
+      'Nom',
+      documentNom.value.trim(),
+    )
+
+    formData.append(
+      'Type',
+      documentType.value,
+    )
+
+    formData.append(
+      'Fichier',
+      documentFile.value,
+    )
+
     const response = await fetch(
       `${API_URL}/stagiaires/${stagiaire.value.id}/documents`,
       {
@@ -295,22 +405,19 @@ async function saveDocument() {
 
         headers: {
           ...authorizationHeaders(),
-          'Content-Type': 'application/json',
         },
 
-        body: JSON.stringify({
-          nom: documentNom.value,
-          type: documentType.value,
-          url: documentUrl.value,
-        }),
+        body: formData,
       },
     )
 
-    const data = await response.json()
+    const data =
+      await response.json()
 
     if (!response.ok) {
       throw new Error(
-        data.message || 'Impossible d’ajouter le document.',
+        data.message ||
+          'Impossible d’ajouter le document.',
       )
     }
 
@@ -319,7 +426,16 @@ async function saveDocument() {
 
     documentNom.value = ''
     documentType.value = 'Convention'
-    documentUrl.value = ''
+    documentFile.value = null
+
+    const input =
+      document.getElementById(
+        'documentFile',
+      ) as HTMLInputElement | null
+
+    if (input) {
+      input.value = ''
+    }
 
     successMessage.value =
       'Document ajouté avec succès.'
@@ -333,6 +449,146 @@ async function saveDocument() {
   }
 }
 
+async function downloadDocument(
+  documentItem: DocumentStagiaire,
+) {
+  if (!stagiaire.value) {
+    return
+  }
+
+  errorMessage.value = ''
+  successMessage.value = ''
+
+  try {
+    const response = await fetch(
+      `${API_URL}/stagiaires/${stagiaire.value.id}/documents/${documentItem.id}/download`,
+      {
+        headers:
+          authorizationHeaders(),
+      },
+    )
+
+    if (!response.ok) {
+      throw new Error(
+        'Impossible de télécharger le document.',
+      )
+    }
+
+    const blob =
+      await response.blob()
+
+    const fileUrl =
+      URL.createObjectURL(blob)
+
+    const link =
+      document.createElement('a')
+
+    link.href = fileUrl
+
+    link.download =
+      documentItem.nomFichierOriginal ||
+      documentItem.nom
+
+    document.body.appendChild(link)
+
+    link.click()
+
+    link.remove()
+
+    setTimeout(() => {
+      URL.revokeObjectURL(fileUrl)
+    }, 100)
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error
+        ? error.message
+        : 'Une erreur est survenue.'
+  }
+}
+
+async function deleteDocument(
+  documentId: number,
+) {
+  if (!stagiaire.value) {
+    return
+  }
+
+  const confirmed =
+  await confirmAction(
+    'Supprimer le document ?',
+    'Cette action est irréversible.',
+    'Supprimer',
+  )
+  if (!confirmed) {
+    return
+  }
+
+  deletingDocumentId.value =
+    documentId
+
+  errorMessage.value = ''
+  successMessage.value = ''
+
+  try {
+    const response = await fetch(
+      `${API_URL}/stagiaires/${stagiaire.value.id}/documents/${documentId}`,
+      {
+        method: 'DELETE',
+
+        headers:
+          authorizationHeaders(),
+      },
+    )
+
+    const data =
+      await response.json()
+
+    if (!response.ok) {
+      throw new Error(
+        data.message ||
+          'Impossible de supprimer le document.',
+      )
+    }
+
+    stagiaire.value.documents =
+      data.documents as DocumentStagiaire[]
+
+    successMessage.value =
+      'Document supprimé avec succès.'
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error
+        ? error.message
+        : 'Une erreur est survenue.'
+  } finally {
+    deletingDocumentId.value =
+      null
+  }
+}
+
+function formatFileSize(
+  bytes: number,
+) {
+  if (!bytes) {
+    return ''
+  }
+
+  if (bytes < 1024) {
+    return `${bytes} octets`
+  }
+
+  if (bytes < 1024 * 1024) {
+    return `${(
+      bytes / 1024
+    ).toFixed(1)} Ko`
+  }
+
+  return `${(
+    bytes /
+    (1024 * 1024)
+  ).toFixed(1)} Mo`
+}
+
 onMounted(() => {
   loadPage()
 })
@@ -343,72 +599,134 @@ onMounted(() => {
     <button
       type="button"
       class="back-button"
-      @click="router.push('/candidatures')"
+      @click="
+        router.push('/candidatures')
+      "
     >
       ← Retour
     </button>
 
     <h1>Fiche du stagiaire</h1>
 
-    <p v-if="loading" class="loading">
+    <p
+      v-if="loading"
+      class="loading"
+    >
       Chargement...
     </p>
 
-    <p v-if="errorMessage" class="message error">
+    <p
+      v-if="errorMessage"
+      class="message error"
+    >
       {{ errorMessage }}
     </p>
 
-    <p v-if="successMessage" class="message success">
+    <p
+      v-if="successMessage"
+      class="message success"
+    >
       {{ successMessage }}
     </p>
 
-    <section v-if="stagiaire && !loading" class="card">
-      <h2>Informations personnelles</h2>
+    <section
+      v-if="
+        stagiaire &&
+        !loading
+      "
+      class="card"
+    >
+      <h2>
+        Informations personnelles
+      </h2>
 
       <div class="grid">
         <div class="field">
-          <label>Nom</label>
-          <input :value="stagiaire.nom" disabled />
+          <label>
+            Nom
+          </label>
+
+          <input
+            :value="stagiaire.nom"
+            disabled
+          />
         </div>
 
         <div class="field">
-          <label>Prénom</label>
-          <input :value="stagiaire.prenom" disabled />
+          <label>
+            Prénom
+          </label>
+
+          <input
+            :value="stagiaire.prenom"
+            disabled
+          />
         </div>
 
         <div class="field">
-          <label>Email</label>
-          <input :value="stagiaire.email" disabled />
+          <label>
+            Email
+          </label>
+
+          <input
+            :value="stagiaire.email"
+            disabled
+          />
         </div>
 
         <div class="field">
-          <label>Téléphone</label>
-          <input :value="stagiaire.telephone" disabled />
+          <label>
+            Téléphone
+          </label>
+
+          <input
+            :value="stagiaire.telephone"
+            disabled
+          />
         </div>
       </div>
 
       <h2>Affectation</h2>
 
-      <form @submit.prevent="saveAffectation">
+      <form
+        @submit.prevent="
+          saveAffectation
+        "
+      >
         <div class="grid">
           <div class="field">
-            <label for="departement">
+            <label
+              for="departement"
+            >
               Département *
             </label>
 
             <select
               id="departement"
-              v-model="selectedDepartement"
+              v-model="
+                selectedDepartement
+              "
               required
             >
-              <option value="" disabled>
-                Sélectionner un département
+              <option
+                value=""
+                disabled
+              >
+                Sélectionner un
+                département
               </option>
 
               <option
-                v-for="departement in departements"
-                :key="departement"
-                :value="departement"
+                v-for="
+                  departement
+                  in departements
+                "
+                :key="
+                  departement
+                "
+                :value="
+                  departement
+                "
               >
                 {{ departement }}
               </option>
@@ -416,45 +734,83 @@ onMounted(() => {
           </div>
 
           <div class="field">
-            <label for="encadrant">
-              Encadrant technique *
+            <label
+              for="encadrant"
+            >
+              Encadrant
+              technique *
             </label>
 
             <select
               id="encadrant"
-              v-model="selectedEncadrantId"
+              v-model="
+                selectedEncadrantId
+              "
               required
             >
-              <option :value="null" disabled>
-                Sélectionner un encadrant
+              <option
+                :value="null"
+                disabled
+              >
+                Sélectionner un
+                encadrant
               </option>
 
               <option
-                v-for="encadrant in encadrants"
-                :key="encadrant.id"
-                :value="encadrant.id"
+                v-for="
+                  encadrant
+                  in encadrants
+                "
+                :key="
+                  encadrant.id
+                "
+                :value="
+                  encadrant.id
+                "
               >
-                {{ encadrant.fullName }}
-                — {{ encadrant.email }}
+                {{
+                  encadrant.fullName
+                }}
+                —
+                {{
+                  encadrant.email
+                }}
               </option>
             </select>
           </div>
         </div>
 
-        <div class="current-assignment">
+        <div
+          class="
+            current-assignment
+          "
+        >
           <p>
-            <strong>Département actuel :</strong>
-            {{ stagiaire.departement }}
+            <strong>
+              Département actuel :
+            </strong>
+
+            {{
+              stagiaire.departement
+            }}
           </p>
 
           <p>
-            <strong>Encadrant actuel :</strong>
-            {{ stagiaire.encadrant }}
+            <strong>
+              Encadrant actuel :
+            </strong>
+
+            {{
+              stagiaire.encadrant
+            }}
           </p>
         </div>
 
         <div class="actions">
-          <button type="submit" :disabled="saving">
+          <button
+            type="submit"
+            :disabled="saving"
+          >
             {{
               saving
                 ? 'Enregistrement...'
@@ -463,175 +819,358 @@ onMounted(() => {
           </button>
         </div>
       </form>
-      <h2>Suivi administratif</h2>
 
-<form @submit.prevent="saveSuivi">
-  <div class="grid">
-    <div class="field">
-      <label for="dateDebut">Date de début *</label>
+      <h2>
+        Suivi administratif
+      </h2>
 
-      <input
-        id="dateDebut"
-        v-model="dateDebut"
-        type="date"
-        required
-      />
-    </div>
-
-    <div class="field">
-      <label for="dateFin">Date de fin *</label>
-
-      <input
-        id="dateFin"
-        v-model="dateFin"
-        type="date"
-        required
-      />
-    </div>
-
-    <div class="field">
-      <label for="nombreHeures">
-        Nombre d’heures *
-      </label>
-
-      <input
-        id="nombreHeures"
-        v-model.number="nombreHeures"
-        type="number"
-        min="1"
-        max="5000"
-        required
-      />
-    </div>
-
-    <div class="field">
-      <label for="statut">Statut *</label>
-
-      <select id="statut" v-model="statut" required>
-        <option value="Stage en cours">
-          Stage en cours
-        </option>
-
-        <option value="Stage terminé">
-          Stage terminé
-        </option>
-      </select>
-    </div>
-  </div>
-
-  <div class="actions">
-    <button type="submit" :disabled="savingSuivi">
-      {{
-        savingSuivi
-          ? 'Enregistrement...'
-          : 'Enregistrer le suivi'
-      }}
-    </button>
-  </div>
-</form>
-<h2>Documents administratifs</h2>
-
-<form @submit.prevent="saveDocument">
-  <div class="grid">
-    <div class="field">
-      <label for="documentNom">
-        Nom du document *
-      </label>
-
-      <input
-        id="documentNom"
-        v-model="documentNom"
-        type="text"
-        placeholder="Exemple : Convention de stage"
-        required
-      />
-    </div>
-
-    <div class="field">
-      <label for="documentType">
-        Type du document *
-      </label>
-
-      <select
-        id="documentType"
-        v-model="documentType"
-        required
+      <form
+        @submit.prevent="
+          saveSuivi
+        "
       >
-        <option value="Convention">
-          Convention
-        </option>
+        <div class="grid">
+          <div class="field">
+            <label
+              for="dateDebut"
+            >
+              Date de début *
+            </label>
 
-        <option value="Attestation">
-          Attestation
-        </option>
+            <input
+              id="dateDebut"
+              v-model="dateDebut"
+              type="date"
+              required
+            />
+          </div>
 
-        <option value="Autre">
-          Autre
-        </option>
-      </select>
-    </div>
+          <div class="field">
+            <label
+              for="dateFin"
+            >
+              Date de fin *
+            </label>
 
-    <div class="field full-width">
-      <label for="documentUrl">
-        Lien du document *
-      </label>
+            <input
+              id="dateFin"
+              v-model="dateFin"
+              type="date"
+              required
+            />
+          </div>
 
-      <input
-        id="documentUrl"
-        v-model="documentUrl"
-        type="url"
-        placeholder="https://example.com/document.pdf"
-        required
-      />
-    </div>
-  </div>
+          <div class="field">
+            <label
+              for="nombreHeures"
+            >
+              Nombre d’heures *
+            </label>
 
-  <div class="actions">
-    <button
-      type="submit"
-      :disabled="savingDocument"
-    >
-      {{
-        savingDocument
-          ? 'Ajout...'
-          : 'Ajouter le document'
-      }}
-    </button>
-  </div>
-</form>
+            <input
+              id="nombreHeures"
+              v-model.number="
+                nombreHeures
+              "
+              type="number"
+              min="1"
+              max="5000"
+              required
+            />
+          </div>
 
-<div
-  v-if="stagiaire.documents.length > 0"
-  class="documents-list"
->
-  <h3>Documents ajoutés</h3>
+          <div class="field">
+            <label
+              for="statut"
+            >
+              Statut *
+            </label>
 
-  <div
-    v-for="document in stagiaire.documents"
-    :key="document.id"
-    class="document-item"
-  >
-    <div>
-      <strong>{{ document.nom }}</strong>
+            <select
+              id="statut"
+              v-model="statut"
+              required
+            >
+              <option value="Stage en cours">              
+                Stage en cours
+              </option>
 
-      <p>
-        Type : {{ document.type }}
+              <option value="Stage terminé">
+                Stage terminé
+              </option>
+            </select>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button
+            type="submit"
+            :disabled="
+              savingSuivi
+            "
+          >
+            {{
+              savingSuivi
+                ? 'Enregistrement...'
+                : 'Enregistrer le suivi'
+            }}
+          </button>
+        </div>
+      </form>
+
+      <h2>
+        Documents administratifs
+      </h2>
+
+      <form
+        @submit.prevent="
+          saveDocument
+        "
+      >
+        <div class="grid">
+          <div class="field">
+            <label
+              for="documentNom"
+            >
+              Nom du document *
+            </label>
+
+            <input
+              id="documentNom"
+              v-model="
+                documentNom
+              "
+              type="text"
+              placeholder="
+                Exemple : Convention de stage
+              "
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label
+              for="
+                documentType
+              "
+            >
+              Type du document *
+            </label>
+
+            <select
+              id="documentType"
+              v-model="
+                documentType
+              "
+              required
+            >
+              <option
+                value="Convention"
+              >
+                Convention
+              </option>
+
+              <option
+                value="Attestation"
+              >
+                Attestation
+              </option>
+
+              <option
+                value="Rapport"
+              >
+                Rapport
+              </option>
+            </select>
+          </div>
+
+          <div
+            class="
+              field
+              full-width
+            "
+          >
+            <label
+              for="
+                documentFile
+              "
+            >
+              Fichier *
+            </label>
+
+            <input
+              id="documentFile"
+              type="file"
+              accept="
+                .pdf,
+                .doc,
+                .docx
+              "
+              required
+              @change="
+                onDocumentFileChange
+              "
+            />
+
+            <small
+              class="
+                file-help
+              "
+            >
+              Formats acceptés :
+              PDF, DOC et DOCX.
+              Taille maximale :
+              10 Mo.
+            </small>
+
+            <p
+              v-if="
+                documentFile
+              "
+              class="
+                selected-file
+              "
+            >
+              Fichier sélectionné :
+              <strong>
+                {{
+                  documentFile.name
+                }}
+              </strong>
+            </p>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button
+            type="submit"
+            :disabled="
+              savingDocument
+            "
+          >
+            {{
+              savingDocument
+                ? 'Ajout...'
+                : 'Ajouter le document'
+            }}
+          </button>
+        </div>
+      </form>
+
+      <div
+        v-if="
+          stagiaire.documents
+            .length > 0
+        "
+        class="documents-list"
+      >
+        <h3>
+          Documents ajoutés
+        </h3>
+
+        <div
+          v-for="
+            documentItem
+            in stagiaire.documents
+          "
+          :key="
+            documentItem.id
+          "
+          class="document-item"
+        >
+          <div
+            class="
+              document-info
+            "
+          >
+            <strong>
+              {{
+                documentItem.nom
+              }}
+            </strong>
+
+            <p>
+              Type :
+              {{
+                documentItem.type
+              }}
+            </p>
+
+            <p>
+              Fichier :
+              {{
+                documentItem
+                  .nomFichierOriginal
+              }}
+            </p>
+
+            <p
+              v-if="
+                documentItem.taille
+              "
+            >
+              Taille :
+              {{
+                formatFileSize(
+                  documentItem.taille,
+                )
+              }}
+            </p>
+          </div>
+
+          <div
+            class="
+              document-actions
+            "
+          >
+            <button
+              type="button"
+              class="
+                download-button
+              "
+              @click="
+                downloadDocument(
+                  documentItem,
+                )
+              "
+            >
+              Télécharger
+            </button>
+
+            <button
+              type="button"
+              class="
+                danger-button
+              "
+              :disabled="
+                deletingDocumentId ===
+                documentItem.id
+              "
+              @click="
+                deleteDocument(
+                  documentItem.id,
+                )
+              "
+            >
+              {{
+                deletingDocumentId ===
+                documentItem.id
+                  ? 'Suppression...'
+                  : 'Supprimer'
+              }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <p
+        v-else
+        class="
+          no-documents
+        "
+      >
+        Aucun document ajouté.
       </p>
-    </div>
-
-    <a
-      :href="document.url"
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      Ouvrir
-    </a>
-  </div>
-</div>
-
-<p v-else>
-  Aucun document ajouté.
-</p>
     </section>
   </main>
 </template>
@@ -702,7 +1241,11 @@ h3 {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns:
+    repeat(
+      2,
+      minmax(0, 1fr)
+    );
   gap: 20px;
 }
 
@@ -748,7 +1291,9 @@ select:hover {
 input:focus,
 select:focus {
   border-color: #2563eb;
-  box-shadow: 0 0 0 4px rgb(37 99 235 / 12%);
+  box-shadow:
+    0 0 0 4px
+    rgb(37 99 235 / 12%);
 }
 
 input:disabled {
@@ -758,8 +1303,39 @@ input:disabled {
   cursor: not-allowed;
 }
 
+input[type='file'] {
+  padding: 8px;
+}
+
+input[type='file']::file-selector-button {
+  margin-right: 12px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: #eaf2ff;
+  color: #1d4ed8;
+  font-weight: 650;
+  cursor: pointer;
+}
+
 .full-width {
   grid-column: 1 / -1;
+}
+
+.file-help {
+  display: block;
+  margin-top: 8px;
+  color: #667085;
+  font-size: 13px;
+}
+
+.selected-file {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 13px;
 }
 
 .current-assignment {
@@ -788,8 +1364,15 @@ button {
   padding: 11px 20px;
   border: none;
   border-radius: 10px;
-  background: linear-gradient(135deg, #2563eb, #1d4ed8);
-  box-shadow: 0 6px 14px rgb(37 99 235 / 22%);
+  background:
+    linear-gradient(
+      135deg,
+      #2563eb,
+      #1d4ed8
+    );
+  box-shadow:
+    0 6px 14px
+    rgb(37 99 235 / 22%);
   color: #ffffff;
   font-weight: 650;
   cursor: pointer;
@@ -801,7 +1384,9 @@ button {
 
 button:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 9px 20px rgb(37 99 235 / 28%);
+  box-shadow:
+    0 9px 20px
+    rgb(37 99 235 / 28%);
 }
 
 button:active:not(:disabled) {
@@ -818,14 +1403,18 @@ button:disabled {
   padding: 9px 16px;
   border: 1px solid #d5dce7;
   background: #ffffff;
-  box-shadow: 0 2px 6px rgb(15 23 42 / 6%);
+  box-shadow:
+    0 2px 6px
+    rgb(15 23 42 / 6%);
   color: #344054;
 }
 
 .back-button:hover:not(:disabled) {
   border-color: #2563eb;
   background: #eff6ff;
-  box-shadow: 0 4px 10px rgb(15 23 42 / 8%);
+  box-shadow:
+    0 4px 10px
+    rgb(15 23 42 / 8%);
   color: #1d4ed8;
 }
 
@@ -874,8 +1463,13 @@ button:disabled {
   background: #f8fafc;
 }
 
-.document-item + .document-item {
+.document-item
++ .document-item {
   margin-top: 12px;
+}
+
+.document-info {
+  min-width: 0;
 }
 
 .document-item p {
@@ -884,20 +1478,42 @@ button:disabled {
   font-size: 14px;
 }
 
-.document-item a {
+.document-actions {
+  display: flex;
   flex-shrink: 0;
-  padding: 8px 14px;
-  border: 1px solid #bfdbfe;
-  border-radius: 8px;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-weight: 650;
-  text-decoration: none;
-  transition: background 0.2s ease;
+  gap: 10px;
 }
 
-.document-item a:hover {
-  background: #dbeafe;
+.document-actions button {
+  min-height: 38px;
+  padding: 8px 14px;
+}
+
+.download-button {
+  background: #2563eb;
+}
+
+.danger-button {
+  background: #dc2626;
+  box-shadow:
+    0 6px 14px
+    rgb(220 38 38 / 18%);
+}
+
+.danger-button:hover:not(:disabled) {
+  box-shadow:
+    0 9px 18px
+    rgb(220 38 38 / 25%);
+}
+
+.no-documents {
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px dashed #d5dce7;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #667085;
+  text-align: center;
 }
 
 @media (max-width: 750px) {
@@ -938,6 +1554,14 @@ button:disabled {
     align-items: flex-start;
     flex-direction: column;
   }
+
+  .document-actions {
+    width: 100%;
+  }
+
+  .document-actions button {
+    flex: 1;
+  }
 }
 
 @media (max-width: 420px) {
@@ -947,6 +1571,10 @@ button:disabled {
 
   .card {
     padding: 16px;
+  }
+
+  .document-actions {
+    flex-direction: column;
   }
 }
 </style>
