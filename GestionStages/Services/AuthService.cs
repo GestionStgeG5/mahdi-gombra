@@ -1,79 +1,38 @@
 ﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
-using GestionStages.Enums;
 using GestionStages.Models;
 using Microsoft.IdentityModel.Tokens;
+using System.Text;
 
 namespace GestionStages.Services;
 
 public class AuthService
 {
     private readonly IConfiguration _configuration;
-    private readonly List<User> _users;
+    private readonly UserService _userService;
 
-    public AuthService(IConfiguration configuration)
+    public AuthService(
+        IConfiguration configuration,
+        UserService userService
+    )
     {
         _configuration = configuration;
-
-        // Temporary users for testing.
-        _users = new List<User>
-        {
-            new User
-            {
-                Id = 1,
-                Email = "admin@example.com",
-                PasswordHash = HashPassword("Admin123!"),
-                Role = UserRole.Admin,
-                FullName = "Administrateur"
-            },
-            new User
-            {
-                Id = 2,
-                Email = "rh@example.com",
-                PasswordHash = HashPassword("Rh123456!"),
-                Role = UserRole.RH,
-                FullName = "Responsable RH"
-            },
-            new User
-            {
-                Id = 3,
-                Email = "encadrant@example.com",
-                PasswordHash = HashPassword("Encadrant123!"),
-                Role = UserRole.Encadrant,
-                FullName = "Encadrant"
-            }
-        };
+        _userService = userService;
     }
 
-    public static string HashPassword(string password)
+    public LoginResponse? Authenticate(
+        string email,
+        string password
+    )
     {
-        using var sha256 = SHA256.Create();
+        var user = _userService.GetByEmail(email);
 
-        var bytes = sha256.ComputeHash(
-            Encoding.UTF8.GetBytes(password)
-        );
-
-        return Convert.ToBase64String(bytes);
-    }
-
-    public LoginResponse? Authenticate(string email, string password)
-    {
-        var user = _users.FirstOrDefault(u =>
-            string.Equals(
-                u.Email,
-                email,
-                StringComparison.OrdinalIgnoreCase
-            )
-        );
-
-        if (user is null)
+        if (user is null || !user.IsActive)
         {
             return null;
         }
 
-        var hashedInput = HashPassword(password);
+        var hashedInput = UserService.HashPassword(password);
 
         if (user.PasswordHash != hashedInput)
         {
@@ -97,7 +56,9 @@ public class AuthService
     )
     {
         var jwtKey = _configuration["Jwt:Key"]
-            ?? throw new InvalidOperationException("JWT key missing.");
+            ?? throw new InvalidOperationException(
+                "JWT key missing."
+            );
 
         var jwtIssuer = _configuration["Jwt:Issuer"];
         var jwtAudience = _configuration["Jwt:Audience"];
@@ -118,13 +79,15 @@ public class AuthService
                 user.Email
             ),
 
-            // This is your SCRUM-1 role inside the JWT.
             new Claim(
                 ClaimTypes.Role,
                 user.Role.ToString()
             ),
 
-            new Claim("fullName", user.FullName),
+            new Claim(
+                "fullName",
+                user.FullName
+            ),
 
             new Claim(
                 JwtRegisteredClaimNames.Jti,
@@ -141,7 +104,9 @@ public class AuthService
             SecurityAlgorithms.HmacSha256
         );
 
-        var expiresAt = DateTime.UtcNow.AddMinutes(expiryMinutes);
+        var expiresAt = DateTime.UtcNow.AddMinutes(
+            expiryMinutes
+        );
 
         var token = new JwtSecurityToken(
             issuer: jwtIssuer,

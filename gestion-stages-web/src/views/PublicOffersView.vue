@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { API_URL } from '../config/api'
 
 interface Offre {
   id: number
@@ -39,7 +40,7 @@ async function loadOffres() {
     })
 
     const response = await fetch(
-      `https://localhost:7279/api/offres/publiees?${params}`,
+      `${API_URL}/offres/publiees?${params}`,
     )
 
     if (!response.ok) {

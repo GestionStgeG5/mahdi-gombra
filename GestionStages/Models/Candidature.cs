@@ -15,4 +15,7 @@ public class Candidature
     public string Statut { get; set; } = string.Empty;
 
     public int OffreId { get; set; }
+
+    public DateTime DateSoumission { get; set; } =
+        DateTime.UtcNow;
 }

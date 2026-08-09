@@ -8,32 +8,44 @@ namespace GestionStages.Controllers;
 [ApiController]
 [Route("api/stagiaires")]
 [Authorize(Roles = "RH,Admin")]
+
 public class StagiairesController : ControllerBase
 {
+    private readonly IWebHostEnvironment _environment;
+
+    public StagiairesController(
+        IWebHostEnvironment environment
+    )
+    {
+        _environment = environment;
+    }
     // Temporary applications for testing.
     private static readonly List<Candidature> Candidatures =
-    [
-        new Candidature
-        {
-            Id = 1,
-            Nom = "Ben Ali",
-            Prenom = "Sami",
-            Email = "sami@example.com",
-            Telephone = "20123456",
-            Statut = "Acceptée",
-            OffreId = 1
-        },
-        new Candidature
-        {
-            Id = 2,
-            Nom = "Trabelsi",
-            Prenom = "Amine",
-            Email = "amine@example.com",
-            Telephone = "22123456",
-            Statut = "En attente",
-            OffreId = 2
-        }
-    ];
+[
+    new Candidature
+    {
+        Id = 1,
+        Nom = "Ben Ali",
+        Prenom = "Sami",
+        Email = "sami@example.com",
+        Telephone = "20123456",
+        Statut = "Acceptée",
+        OffreId = 1,
+        DateSoumission = new DateTime(2026, 7, 20)
+    },
+
+    new Candidature
+    {
+        Id = 2,
+        Nom = "Trabelsi",
+        Prenom = "Amine",
+        Email = "amine@example.com",
+        Telephone = "22123456",
+        Statut = "En attente",
+        OffreId = 2,
+        DateSoumission = new DateTime(2026, 8, 3)
+    }
+];
 
     private static readonly List<Stagiaire> Stagiaires = [];
 
@@ -70,6 +82,71 @@ public class StagiairesController : ControllerBase
     public IActionResult GetCandidatures()
     {
         return Ok(Candidatures);
+    }
+    [HttpGet("dashboard/statistiques")]
+    public IActionResult GetDashboardStatistiques()
+    {
+        var candidaturesParStatut = Candidatures
+            .GroupBy(c => c.Statut)
+            .Select(group => new
+            {
+                statut = group.Key,
+                total = group.Count()
+            })
+            .OrderByDescending(item => item.total)
+            .ToList();
+
+        var stagiairesParDepartement = Stagiaires
+            .Where(s =>
+                !string.IsNullOrWhiteSpace(
+                    s.Departement
+                )
+            )
+            .GroupBy(s => s.Departement)
+            .Select(group => new
+            {
+                departement = group.Key,
+                total = group.Count()
+            })
+            .OrderByDescending(item => item.total)
+            .ToList();
+
+        var tendanceHebdomadaire = Candidatures
+            .GroupBy(c =>
+            {
+                var date = c.DateSoumission.Date;
+
+                var difference =
+                    (7 +
+                     (date.DayOfWeek - DayOfWeek.Monday))
+                    % 7;
+
+                return date.AddDays(-difference);
+            })
+            .OrderBy(group => group.Key)
+            .Select(group => new
+            {
+                semaine =
+                    group.Key.ToString("dd/MM/yyyy"),
+
+                total = group.Count()
+            })
+            .ToList();
+
+        return Ok(new
+        {
+            totalCandidatures =
+                Candidatures.Count,
+
+            totalStagiaires =
+                Stagiaires.Count,
+
+            candidaturesParStatut,
+
+            stagiairesParDepartement,
+
+            tendanceHebdomadaire
+        });
     }
 
     // Create a trainee from an accepted application.
@@ -294,20 +371,14 @@ public class StagiairesController : ControllerBase
         });
     }
     [HttpPost("{id}/documents")]
-    public IActionResult AddDocument(
-    int id,
-    [FromBody] AddDocumentStagiaireRequest request)
+    public async Task<IActionResult> UploadDocument(
+     int id,
+     [FromForm] UploadDocumentStagiaireRequest request
+ )
     {
-        if (!ModelState.IsValid)
-        {
-            return BadRequest(new
-            {
-                message = "Les informations du document sont invalides.",
-                errors = ModelState
-            });
-        }
-
-        var stagiaire = Stagiaires.FirstOrDefault(s => s.Id == id);
+        var stagiaire = Stagiaires.FirstOrDefault(
+            s => s.Id == id
+        );
 
         if (stagiaire is null)
         {
@@ -321,7 +392,7 @@ public class StagiairesController : ControllerBase
         [
             "Convention",
         "Attestation",
-        "Autre"
+        "Rapport"
         ];
 
         var type = typesValides.FirstOrDefault(t =>
@@ -340,13 +411,105 @@ public class StagiairesController : ControllerBase
             });
         }
 
+        if (
+            request.Fichier is null ||
+            request.Fichier.Length == 0
+        )
+        {
+            return BadRequest(new
+            {
+                message = "Aucun fichier sélectionné."
+            });
+        }
+
+        var extension = Path
+            .GetExtension(request.Fichier.FileName)
+            .ToLowerInvariant();
+
+        string[] extensionsAutorisees =
+        [
+            ".pdf",
+        ".doc",
+        ".docx"
+        ];
+
+        if (!extensionsAutorisees.Contains(extension))
+        {
+            return BadRequest(new
+            {
+                message =
+                    "Seuls les fichiers PDF et Word sont autorisés."
+            });
+        }
+
+        const long tailleMax = 10 * 1024 * 1024;
+
+        if (request.Fichier.Length > tailleMax)
+        {
+            return BadRequest(new
+            {
+                message =
+                    "Le fichier ne doit pas dépasser 10 Mo."
+            });
+        }
+
+        var dossier = Path.Combine(
+            _environment.ContentRootPath,
+            "Uploads",
+            "Stagiaires",
+            id.ToString()
+        );
+
+        Directory.CreateDirectory(dossier);
+
+        var nomFichierStocke =
+            $"{Guid.NewGuid()}{extension}";
+
+        var cheminFichier = Path.Combine(
+            dossier,
+            nomFichierStocke
+        );
+
+        await using (
+            var stream = new FileStream(
+                cheminFichier,
+                FileMode.Create
+            )
+        )
+        {
+            await request.Fichier.CopyToAsync(stream);
+        }
+
+        var documentId =
+            stagiaire.Documents.Count == 0
+                ? 1
+                : stagiaire.Documents.Max(d => d.Id) + 1;
+
         var document = new DocumentStagiaire
         {
-            Id = stagiaire.Documents.Count + 1,
+            Id = documentId,
+
             Nom = request.Nom.Trim(),
+
             Type = type,
-            Url = request.Url.Trim(),
-            DateAjout = DateTime.UtcNow
+
+            NomFichierOriginal =
+                request.Fichier.FileName,
+
+            NomFichierStocke =
+                nomFichierStocke,
+
+            ContentType =
+                request.Fichier.ContentType,
+
+            Taille =
+                request.Fichier.Length,
+
+            Url =
+                $"/api/stagiaires/{id}/documents/{documentId}/download",
+
+            DateAjout =
+                DateTime.UtcNow
         };
 
         stagiaire.Documents.Add(document);
@@ -355,6 +518,113 @@ public class StagiairesController : ControllerBase
         {
             message = "Document ajouté avec succès.",
             document,
+            documents = stagiaire.Documents
+        });
+    }
+    [HttpGet("{id}/documents/{documentId}/download")]
+    public IActionResult DownloadDocument(
+    int id,
+    int documentId
+)
+    {
+        var stagiaire = Stagiaires.FirstOrDefault(
+            s => s.Id == id
+        );
+
+        if (stagiaire is null)
+        {
+            return NotFound(new
+            {
+                message = "Stagiaire introuvable."
+            });
+        }
+
+        var document = stagiaire.Documents.FirstOrDefault(
+            d => d.Id == documentId
+        );
+
+        if (document is null)
+        {
+            return NotFound(new
+            {
+                message = "Document introuvable."
+            });
+        }
+
+        var cheminFichier = Path.Combine(
+            _environment.ContentRootPath,
+            "Uploads",
+            "Stagiaires",
+            id.ToString(),
+            document.NomFichierStocke
+        );
+
+        if (!System.IO.File.Exists(cheminFichier))
+        {
+            return NotFound(new
+            {
+                message = "Le fichier physique est introuvable."
+            });
+        }
+
+        return PhysicalFile(
+            cheminFichier,
+            string.IsNullOrWhiteSpace(document.ContentType)
+                ? "application/octet-stream"
+                : document.ContentType,
+            document.NomFichierOriginal
+        );
+    }
+
+
+    [HttpDelete("{id}/documents/{documentId}")]
+    public IActionResult DeleteDocument(
+        int id,
+        int documentId
+    )
+    {
+        var stagiaire = Stagiaires.FirstOrDefault(
+            s => s.Id == id
+        );
+
+        if (stagiaire is null)
+        {
+            return NotFound(new
+            {
+                message = "Stagiaire introuvable."
+            });
+        }
+
+        var document = stagiaire.Documents.FirstOrDefault(
+            d => d.Id == documentId
+        );
+
+        if (document is null)
+        {
+            return NotFound(new
+            {
+                message = "Document introuvable."
+            });
+        }
+
+        var cheminFichier = Path.Combine(
+            _environment.ContentRootPath,
+            "Uploads",
+            "Stagiaires",
+            id.ToString(),
+            document.NomFichierStocke
+        );
+
+        if (System.IO.File.Exists(cheminFichier))
+        {
+            System.IO.File.Delete(cheminFichier);
+        }
+
+        stagiaire.Documents.Remove(document);
+
+        return Ok(new
+        {
+            message = "Document supprimé avec succès.",
             documents = stagiaire.Documents
         });
     }
